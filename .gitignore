@@ -1,0 +1,16 @@
+# Unreal build products and caches
+/Binaries/
+/Intermediate/
+/Saved/
+/DerivedDataCache/
+/Build/
+/Packaged/
+# IDE files (regenerate from the .uproject)
+.vs/
+.vscode/
+.idea/
+*.sln
+*.slnx
+*.code-workspace
+*.vsconfig
+__pycache__/
