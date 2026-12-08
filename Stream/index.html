@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KESTREL // live simulation</title>
+<style>
+	body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+		gap: 16px; background: #0d1418; color: #d8e6e8; font: 15px/1.5 system-ui, sans-serif; text-align: center; padding: 16px; box-sizing: border-box; }
+	h1 { margin: 0; font-size: 20px; letter-spacing: .12em; color: #5ee0d8; }
+	p { margin: 0; max-width: 60ch; }
+	#screen { width: min(100%, 1280px, 140vh); aspect-ratio: 16 / 9; background: #000; display: flex; align-items: center; justify-content: center; }
+	iframe { width: 100%; height: 100%; border: 0; }
+	button { font: inherit; font-weight: 700; padding: 12px 28px; border: 1px solid #5ee0d8; background: #20363c; color: #5ee0d8; cursor: pointer; }
+	button:hover, button:focus-visible { background: #5ee0d8; color: #0d1418; }
+</style>
+</head>
+<body>
+<h1>KESTREL // LIVE SIMULATION</h1>
+<p>An AI plays a fictional drone system game. Everyone here watches the same run.</p>
+<div id="screen"><button id="start" type="button">Start the simulation</button></div>
+<p id="note" role="status">&nbsp;</p>
+<script>
+	const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+	const screen = document.getElementById('screen');
+	const start = document.getElementById('start');
+	const note = document.getElementById('note');
+	const player = '/player.html?AutoConnect=true&AutoPlayVideo=true&StartVideoMuted=false&HideUI=true' +
+		'&KeyboardInput=false&MouseInput=false&TouchInput=false&GamepadInput=false&XRControllerInput=false';
+	let frame = null;
+
+	function show({ state, viewers }) {
+		if (state === 'live' && !frame) {
+			frame = document.createElement('iframe');
+			frame.src = player;
+			frame.title = 'Live simulation';
+			frame.allow = 'autoplay; fullscreen';
+			screen.replaceChildren(frame);
+		} else if (state === 'off' && (frame || !screen.contains(start))) {
+			frame = null;
+			screen.replaceChildren(start);
+		} else if (state === 'starting') {
+			frame = null;
+			screen.textContent = 'Starting…';
+		}
+		note.textContent = state === 'off' ? 'The simulation is off.'
+			: `Watching now: ${viewers}. Click the picture if you hear no sound.`;
+	}
+
+	async function ask(path, options) {
+		try {
+			const answer = await fetch(`/control/${path}?id=${id}`, options);
+			if (!answer.ok) throw new Error(answer.status);
+			show(await answer.json());
+		} catch {
+			note.textContent = 'The streaming computer cannot be reached.';
+		}
+	}
+
+	start.addEventListener('click', () => ask('start', { method: 'POST' }));
+	// Only a page someone can see keeps the stream running.
+	const beat = () => { if (document.visibilityState === 'visible') ask('status'); };
+	setInterval(beat, 5000);
+	document.addEventListener('visibilitychange', beat);
+	beat();
+</script>
+</body>
+</html>
