@@ -1,6 +1,7 @@
 #include "Recon/ReconSensorComponent.h"
 
 #include "Components/SceneCaptureComponent2D.h"
+#include "Core/UAVGameMode.h"
 #include "Core/UAVRules.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "EngineUtils.h"
@@ -79,10 +80,25 @@ void UReconSensorComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	if (Capture)
 	{
 		// Ride just ahead of the system's nose so its own airframe stays out of shot.
-		const FVector From = Dive ? Dive->GetActorLocation() + Dive->GetActorForwardVector() * 90.0 : Eye;
-		const FVector At = Dive ? Dive->GetAimPoint() : AimPoint;
+		FVector From = Dive ? Dive->GetActorLocation() + Dive->GetActorForwardVector() * 90.0 : Eye;
+		FVector At = Dive ? Dive->GetAimPoint() : AimPoint;
+		float Fov = GetFov();
+		// After a win the replacement system sits at base, so circle the downed target instead.
+		const AUAVGameMode* Mode = Cast<AUAVGameMode>(GetWorld()->GetAuthGameMode());
+		if (!Dive && Mode && UAVRules::IsSuccess(Mode->GetStats()))
+		{
+			for (TActorIterator<AReconEntity> It(GetWorld()); It; ++It)
+			{
+				if (!It->IsTarget() || !It->IsNeutralized()) continue;
+				const double Angle = GetWorld()->GetTimeSeconds() * 0.5;
+				At = It->GetFocus();
+				From = At + FVector(FMath::Cos(Angle) * 3500.0, FMath::Sin(Angle) * 3500.0, 1800.0);
+				Fov = 40.f;
+				break;
+			}
+		}
 		Capture->SetWorldLocationAndRotation(From, (At - From).Rotation());
-		Capture->FOVAngle = GetFov();
+		Capture->FOVAngle = Fov;
 	}
 	bJammed = false;
 	if (!Flight || !Flight->IsAirborne())
@@ -98,14 +114,21 @@ void UReconSensorComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	}
 
 	const FTransform Camera(FRotationMatrix((AimPoint - Eye).Rotation()).ToQuat(), Eye);
+	FCollisionQueryParams Sight(SCENE_QUERY_STAT(ReconSight));
+	if (bThermal)
+	{
+		for (TActorIterator<ATerrainActor> Terrain(GetWorld()); Terrain; ++Terrain) Sight.AddIgnoredComponent(Terrain->GetFloors());
+	}
 	for (TActorIterator<AReconEntity> It(GetWorld()); It; ++It)
 	{
 		AReconEntity* Entity = *It;
 		const FVector Focus = Entity->GetFocus();
 		FVector2D UV;
-		const bool bSeen = !bStrikeCam && FVector2D::Distance(Entity->GetPos(), FVector2D(Eye)) < SightRange
+		bool bSeen = !bStrikeCam && FVector2D::Distance(Entity->GetPos(), FVector2D(Eye)) < SightRange
 			&& UAVRules::ProjectToFeed(Camera, GetFov(), 16.0 / 9.0, Focus, UV) && UV.X > 0 && UV.X < 1 && UV.Y > 0 && UV.Y < 1
 			&& (bThermal || !Entity->IsCovered()) && ATerrainActor::HasLineOfSight(Eye, Focus);
+		// Buildings and walls block the view too; stop short of the target so its own room does not.
+		if (bSeen) bSeen = !GetWorld()->LineTraceTestByChannel(Eye, Eye + (Focus - Eye) * 0.995, ECC_Visibility, Sight);
 		Entity->SetInView(bSeen);
 		if (bSeen) Entity->MarkSeen();
 	}
